@@ -1,22 +1,44 @@
-Introduction
-Background
-Application Programming Interface (API) is a foundational element of modern mobile, SaaS and web-applications and used by the Bank in customer-facing, partner-facing and internal applications. APIs may expose application logic and sensitive data such as (Personally Identifiable Information PII) and is a target for attackers. Without secure APIs, modern application development would be impossible.
-Scope
-This document lists the minimum Authentication requirements for Application Programming Interface (API). The guidance is applicable to Scotiabank worldwide, including subsidiaries, affiliates, in-house IT support areas and applies to all production systems.
-In addition to the requirements contained herein, all Scotiabank staff and contractors must comply with all other applicable Scotiabank policies, standards and contractual agreements.
-Use of Key Words to indicate Requirement
-•	MUST: This word, or the terms "REQUIRED" or "SHALL", mean that the definition is an absolute requirement of the specification.
-•	MUST NOT: This phrase, or the phrase "SHALL NOT", mean that the definition is an absolute prohibition of the specification.
-•	SHOULD: This word, or the adjective "RECOMMENDED", mean that there may exist valid reasons in particular circumstances to ignore a particular item, but the full implications must be understood and carefully weighed before choosing a different course.
-•	SHOULD NOT: This phrase, or the phrase "NOT RECOMMENDED" mean that there may exist valid reasons in particular circumstances when the particular behaviour is acceptable or even useful, but the full implications should be understood, and the case carefully weighed before implementing any behaviour described with this label.
-•	WHENEVER POSSIBLE: This phrase indicates a mandatory requirement if there is not technical reason why the option/feature cannot be implemented.
-•	WHERE TECHNOLOGY PERMITS: This phrase indicates a mandatory requirement if the technology (e.g. product, application or system) has the stated feature.
-•	WHERE WARRANTED: This phrase indicates an optional requirement. The implementation of the stated option/feature is dictated by an established business need.
-API Authentication and Authorization Requirements
-1.	All API calls must be positively authenticated, authorized and permissions must be assigned based on the principle of least access privilege and need-to-know. Users and services must only have necessary privileges to complete their tasks. Reference:
-◦	Identity and Access Management Standard
-◦	Application Security Standard
-2.	API URLs must not expose sensitive information, such as the API keys, session tokens etc.
-3.	JSON Web token claims should be treated as case sensitive.
-4.	Transport layer security is recommended for all connections, and mandatory for systems with a data confidentiality rating of (Internal, Confidential, or Registered Confidential) and/or an integrity rating of (Valuable, Highly Valuable or Vital).
-Use Case 1: A Bank system accessing a 3rd party API (Service-to-Service Authentication)
+You are fixing security vulnerabilities reported by Corgea (SAST + dependency scan) in this Java / Spring Boot codebase.
+
+## Hard rule: no behaviour change
+Every fix must be behaviour-preserving for all legitimate inputs. Specifically, do NOT change:
+- Public method signatures, REST endpoints, request/response DTOs, JSON field names, HTTP status codes, or error response formats
+- Database schema, query results, transaction boundaries, or isolation levels
+- Kafka topics, message formats, headers, or serialization
+- Logging that downstream tools parse (only remove/mask sensitive data in logs)
+- Exception types thrown across module boundaries
+- Configuration keys and defaults
+The only allowed behaviour difference: malicious or malformed input that previously succeeded may now be rejected. If a fix cannot be made without a broader behaviour change, STOP and explain the trade-off instead of making the change.
+
+## Process for each finding
+1. **Verify first.** Read the flagged code and trace the data flow (source → sink). State whether the finding is a true positive, a false positive, or already mitigated elsewhere (e.g. validated upstream, framework-escaped). Do not change code for false positives; explain why instead.
+2. **Lock in current behaviour.** Before editing, check for tests covering the code. If none exist, write characterization tests (JUnit 5 + Mockito / @WebMvcTest / @DataJpaTest as appropriate) that capture current behaviour for valid inputs. Run them and confirm they pass on the unchanged code.
+3. **Apply the minimal fix.** Smallest change that removes the vulnerability. Prefer idiomatic, framework-native fixes:
+   - SQL injection → parameterized queries / named parameters / JPA Criteria, never string concatenation
+   - Path traversal → normalize + verify canonical path stays inside the allowed base directory
+   - XXE → disable DTDs/external entities on the parser factory
+   - Deserialization → allow-list types; no default typing in Jackson
+   - Log injection / sensitive data in logs → sanitize CR/LF, mask PAN/PII/secrets
+   - Hardcoded secrets → move to existing config / Vault lookup pattern already used in this repo
+   - Weak crypto / randomness → SecureRandom, approved algorithms, without changing stored data formats unless migration is explicit
+   - SSRF / open redirect → allow-list validation
+   Follow the existing patterns, utilities, and code style in this repository. No refactoring, renaming, reformatting, or "while I'm here" cleanups.
+4. **Add a security test.** Add a test proving the attack payload is now blocked or neutralized.
+5. **Run tests.** Run the characterization tests, the new security test, and the module's existing test suite. All must pass. If an existing test fails, the fix changed behaviour: revert and rethink.
+
+## Dependency findings
+- Upgrade to the lowest version that fixes the CVE (prefer patch, then minor). Avoid major upgrades.
+- If the dependency is managed by the Spring Boot BOM, override via the property (e.g. `<jackson-bom.version>`) rather than a hardcoded version.
+- Check the library's release notes for breaking changes between current and target versions, and list any you find.
+- Run `mvn dependency:tree` (or `gradle dependencies`) to confirm the resolved version and that no transitive copy still pulls the vulnerable version.
+- If the only fix is a major upgrade, do not apply it; report it with the required changes.
+
+## Output for each finding
+- Finding ID / title, file:line
+- Verdict: true positive / false positive / already mitigated (with reasoning)
+- The exact code diff
+- Why this fix preserves behaviour
+- Tests added and test results
+- Any residual risk or follow-up
+
+Work one finding at a time. Show me the diff and test results for each before moving to the next. Do not commit.
